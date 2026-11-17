@@ -437,7 +437,8 @@ function createSandbox() {
       let lastSibling = null;
       children.forEach(child => {
         if (child === null || child === undefined) return;
-        if (child && child._l) { child.mount(childContainer, lastSibling); if (child.state.nodes.length > 0) lastSibling = child.state.nodes[child.state.nodes.length - 1]; }
+        // 用上一组的占位注释当兄弟指针，保证各组占位按声明顺序排列，组内容才能在更新后落回原位。
+        if (child && child._l) { child.mount(childContainer, lastSibling); if (child.state.anchorNode) lastSibling = child.state.anchorNode; }
         else if (typeof child === 'string' || typeof child === 'number') { const t = document.createTextNode(String(child)); childContainer.appendChild(t); lastSibling = t; }
         else if (child instanceof Node) { childContainer.appendChild(child); lastSibling = child; }
       });
@@ -449,23 +450,31 @@ function createSandbox() {
   function _i(condition, renderFn) {
     const getCondition = typeof condition === 'function' ? condition : () => condition;
     const { value: initialVal, deps } = _reactive.track(getCondition);
-    const state = { nodes: [], parent: null, ref: null };
+    const state = { nodes: [], parent: null, anchorNode: null };
 
     function clearNodes() { for (const n of state.nodes) { if (n.parentNode) n.parentNode.removeChild(n); } state.nodes.length = 0; }
     function insertNodes() {
-      if (!state.parent || state.nodes.length === 0) return;
+      if (!state.parent || !state.anchorNode || state.nodes.length === 0) return;
       const frag = document.createDocumentFragment();
       state.nodes.forEach(n => frag.appendChild(n));
-      if (state.ref && state.ref.parentNode === state.parent) state.parent.insertBefore(frag, state.ref.nextSibling);
-      else state.parent.insertBefore(frag, state.parent.firstChild);
-      if (state.nodes.length > 0) state.ref = state.nodes[state.nodes.length - 1];
+      state.parent.insertBefore(frag, state.anchorNode);
     }
     function renderContent() {
-      clearNodes();
+      const oldNodes = state.nodes;
+      state.nodes = [];
       try { const node = renderFn(); if (node !== null && node !== undefined) { if (node instanceof Node) state.nodes.push(node); else if (typeof node === 'string' || typeof node === 'number') state.nodes.push(document.createTextNode(String(node))); } } catch (e) { console.error('[Sandbox] _i render error:', e); }
       insertNodes();
+      for (const n of oldNodes) { if (n.parentNode) n.parentNode.removeChild(n); }
     }
-    function mount(parent, ref) { state.parent = parent; state.ref = ref; if (state.nodes.length > 0) insertNodes(); }
+    function mount(parent, ref) {
+      state.parent = parent;
+      // 注释节点长期占住这一组的位置。条件反复切换时内容每次都是全新节点，
+      // 拿旧节点或兄弟节点定位都会失效，只有这个不动的占位能保证还插回原处。
+      state.anchorNode = document.createComment('');
+      if (ref && ref.parentNode === parent) parent.insertBefore(state.anchorNode, ref.nextSibling);
+      else parent.insertBefore(state.anchorNode, parent.firstChild);
+      insertNodes();
+    }
 
     if (initialVal) renderContent();
     if (deps.size > 0) {
@@ -496,34 +505,43 @@ function createSandbox() {
   function _l(array, renderFn) {
     const getArray = typeof array === 'function' ? array : () => array;
     const { value: arr, deps } = _reactive.track(getArray);
-    const state = { nodes: [], parent: null, ref: null, itemKeys: new Set() };
+    const state = { nodes: [], parent: null, anchorNode: null, itemKeys: new Set() };
 
-    function insertAfterRef(frag) {
-      if (!state.parent) return;
-      if (state.ref && state.ref.parentNode === state.parent) state.parent.insertBefore(frag, state.ref.nextSibling);
-      else state.parent.insertBefore(frag, state.parent.firstChild);
+    function insertNodes() {
+      if (!state.parent || !state.anchorNode || state.nodes.length === 0) return;
+      const frag = document.createDocumentFragment();
+      state.nodes.forEach(n => frag.appendChild(n));
+      state.parent.insertBefore(frag, state.anchorNode);
     }
-    function mount(parent, ref) { state.parent = parent; state.ref = ref; if (state.nodes.length > 0) { const frag = document.createDocumentFragment(); state.nodes.forEach(n => frag.appendChild(n)); insertAfterRef(frag); } }
-    function clearNodes() { for (const n of state.nodes) { if (n.parentNode) n.parentNode.removeChild(n); } state.nodes.length = 0; }
+    function mount(parent, ref) {
+      state.parent = parent;
+      // 注释节点长期占住这一组列表的位置。列表每次更新都是整组重建，
+      // 旧节点和旧兄弟节点都会消失，只有这个不动的占位能保证新节点插回原处。
+      state.anchorNode = document.createComment('');
+      if (ref && ref.parentNode === parent) parent.insertBefore(state.anchorNode, ref.nextSibling);
+      else parent.insertBefore(state.anchorNode, parent.firstChild);
+      insertNodes();
+    }
     function renderItems(items) {
       for (const k of state.itemKeys) _reactive.removeKey(k);
       state.itemKeys.clear();
-      clearNodes();
-      if (!items || !Array.isArray(items)) return;
-      const frag = document.createDocumentFragment();
-      items.forEach((item, idx) => {
-        try {
-          const reactiveItem = (item !== null && typeof item === 'object') ? _proxyItem(item) : item;
-          if (typeof reactiveItem === 'object' && reactiveItem !== null && reactiveItem.__itemKey) state.itemKeys.add(reactiveItem.__itemKey);
-          const node = renderFn(reactiveItem, idx);
-          if (node !== null && node !== undefined) {
-            if (node instanceof Node) { frag.appendChild(node); state.nodes.push(node); }
-            else if (typeof node === 'string' || typeof node === 'number') { const t = document.createTextNode(String(node)); frag.appendChild(t); state.nodes.push(t); }
-          }
-        } catch (e) { console.error('[Sandbox] _l item render error:', e); }
-      });
-      insertAfterRef(frag);
-      if (state.nodes.length > 0) state.ref = state.nodes[state.nodes.length - 1];
+      const oldNodes = state.nodes;
+      state.nodes = [];
+      if (items && Array.isArray(items)) {
+        items.forEach((item, idx) => {
+          try {
+            const reactiveItem = (item !== null && typeof item === 'object') ? _proxyItem(item) : item;
+            if (typeof reactiveItem === 'object' && reactiveItem !== null && reactiveItem.__itemKey) state.itemKeys.add(reactiveItem.__itemKey);
+            const node = renderFn(reactiveItem, idx);
+            if (node !== null && node !== undefined) {
+              if (node instanceof Node) state.nodes.push(node);
+              else if (typeof node === 'string' || typeof node === 'number') state.nodes.push(document.createTextNode(String(node)));
+            }
+          } catch (e) { console.error('[Sandbox] _l item render error:', e); }
+        });
+      }
+      insertNodes();
+      for (const n of oldNodes) { if (n.parentNode) n.parentNode.removeChild(n); }
     }
     renderItems(arr);
     if (deps.size > 0) _reactive.addCleanup(_reactive.subscribe(deps, () => renderItems(getArray())));
