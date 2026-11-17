@@ -21,6 +21,7 @@ const DeviceFeatureDisplay = (() => {
   let _windowHeight = 466;
   let _screenShape = 'circle';
   let _brightnessMode = 1;
+  let _brightnessValue = 128;
 
   function init() {
     _watchFrame = document.getElementById('watch-frame');
@@ -72,6 +73,14 @@ const DeviceFeatureDisplay = (() => {
 
   function setBrightnessMode(mode) {
     _brightnessMode = mode;
+  }
+
+  function getBrightnessValue() {
+    return _brightnessValue;
+  }
+
+  function setBrightnessValue(value) {
+    _brightnessValue = value;
   }
 
   /**
@@ -283,5 +292,6 @@ const DeviceFeatureDisplay = (() => {
     init, configure, renderViewModel, registerHandler, getRef, setSwiperIndex, syncSwiperIndex,
     onRotation, triggerRotation, clear, setImageSrcResolver,
     getDeviceInfo, getBrightnessMode, setBrightnessMode,
+    getBrightnessValue, setBrightnessValue,
   };
 })();

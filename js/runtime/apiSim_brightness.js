@@ -4,6 +4,21 @@
  * Delegates to DeviceFeatureDisplay.
  */
 const ApiSimBrightness = (() => {
+  function getValue(callbacks) {
+    if (!callbacks) return;
+    var value = DeviceFeatureDisplay.getBrightnessValue();
+    if (typeof callbacks.success === 'function') callbacks.success({ value: value });
+    if (typeof callbacks.complete === 'function') callbacks.complete();
+  }
+
+  function setValue(callbacks) {
+    if (callbacks && callbacks.value !== undefined) {
+      DeviceFeatureDisplay.setBrightnessValue(callbacks.value);
+    }
+    if (callbacks && typeof callbacks.success === 'function') callbacks.success();
+    if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
+  }
+
   function getMode(callbacks) {
     if (!callbacks) return;
     var mode = DeviceFeatureDisplay.getBrightnessMode();
@@ -25,5 +40,5 @@ const ApiSimBrightness = (() => {
     if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
   }
 
-  return { getMode, setMode, setKeepScreenOn };
+  return { getValue, setValue, getMode, setMode, setKeepScreenOn };
 })();

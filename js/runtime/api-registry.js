@@ -5,6 +5,8 @@
 const ApiRegistry = (() => {
   const _map = {
     'system.router':     ApiSimRouter,
+    // 兼容 OpenHarmony 风格的 import router from '@ohos.router'
+    'ohos.router':       ApiSimRouter,
     'system.battery':    ApiSimBattery,
     'system.device':     ApiSimDevice,
     'system.file':       ApiSimFile,
