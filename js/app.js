@@ -260,9 +260,13 @@ const App = (() => {
 
         DeviceFeatureAppLifecycle.callOnCreate();
 
-        if (!_navigatedFromOnCreate) {
-          DeviceFeaturePageNav.navigateTo('pages/index/index', {});
-        }
+        // router 的导航请求是异步派发的，onCreate 里发起的跳转要等下一个 tick 才会上报，
+        // 所以兜底判断也得延后一拍；否则会把「app 已经自己跳走了」误判成「没人跳」再去跳 index。
+        setTimeout(function() {
+          if (!_navigatedFromOnCreate) {
+            DeviceFeaturePageNav.navigateTo('pages/index/index', {});
+          }
+        }, 0);
       } else {
         DeviceFeaturePageNav.onNavigate(async function(pageInfo) {
           if (!pageInfo) { DeviceFeatureDisplay.clear(); return; }
