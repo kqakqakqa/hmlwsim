@@ -22,7 +22,7 @@ const App = (() => {
     setupRestartButton();
     setupResetButton();
     setupScreenshot();
-    log('Simulator ready. Drag a .app file onto the watch or use quick load.', 'info');
+    log('Simulator ready. Drag a .app / .hap / .bin file onto the watch.', 'info');
   }
 
   function setupLocalSelectAll() {
@@ -121,7 +121,7 @@ const App = (() => {
   }
 
   function setupQuickLoad() {
-    // No built-in apps - drag and drop your own .app files
+    // No built-in apps - drag and drop your own .app / .hap / .bin files
   }
 
   function setupInvertScroll() {
