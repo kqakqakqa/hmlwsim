@@ -13,6 +13,8 @@ const App = (() => {
     DeviceFeatureTouch.init();
     DeviceFeatureVirtualFS.init();
     setupDropZone();
+    setupControlsDrawer();
+    setupPreviewFit();
     setupControls();
     setupWearenginePanel();
     setupPresets();
@@ -77,6 +79,50 @@ const App = (() => {
     if (dropZone) {
       dropZone.addEventListener('click', () => fileInput.click());
     }
+  }
+
+  function setupControlsDrawer() {
+    const drawer = document.getElementById('controls-drawer');
+    const toggle = document.getElementById('controls-toggle');
+    const compact = matchMedia('(max-width: 52rem), (orientation: portrait) and (max-width: 64rem)');
+
+    // 窄屏默认收起，宽屏仍使用同一份常驻控件。
+    function syncLayout() {
+      if (drawer.matches(':modal')) drawer.close();
+      drawer.toggleAttribute('open', !compact.matches);
+      toggle.setAttribute('aria-expanded', 'false');
+    }
+
+    compact.addEventListener('change', syncLayout);
+    syncLayout();
+    toggle.addEventListener('click', () => {
+      drawer.showModal();
+      toggle.setAttribute('aria-expanded', 'true');
+    });
+    document.getElementById('controls-close').addEventListener('click', () => drawer.close());
+    drawer.addEventListener('click', (event) => {
+      if (event.target === drawer && drawer.matches(':modal')) drawer.close();
+    });
+    drawer.addEventListener('close', () => {
+      toggle.setAttribute('aria-expanded', String(drawer.matches(':modal')));
+    });
+  }
+
+  function setupPreviewFit() {
+    const stage = document.getElementById('watch-stage');
+    const shell = document.getElementById('watch-shell');
+    const frame = document.getElementById('watch-frame');
+    const crown = document.getElementById('crown');
+
+    // 只缩放预览，保留手表的实际布局尺寸和触控坐标系。
+    const observer = new ResizeObserver(() => {
+      const crownOverhang = crown.offsetLeft + crown.offsetWidth - shell.offsetWidth;
+      const scale = Math.min(1, stage.clientWidth / (frame.offsetWidth + 2 * crownOverhang),
+        stage.clientHeight / frame.offsetHeight);
+      shell.style.setProperty('--preview-scale', scale);
+    });
+    observer.observe(stage);
+    observer.observe(frame);
   }
 
   function setupControls() {
@@ -171,6 +217,10 @@ const App = (() => {
     }
 
     return html2canvas(watchFrame, {
+      onclone: (clonedDocument) => {
+        clonedDocument.getElementById('app').style.overflow = 'visible';
+        clonedDocument.getElementById('watch-shell').style.setProperty('--preview-scale', 1);
+      },
       scale: 2,
       backgroundColor: null,
       useCORS: true,

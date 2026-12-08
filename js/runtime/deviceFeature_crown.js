@@ -72,34 +72,39 @@ const DeviceFeatureCrown = (() => {
       _emit(delta);
     }, { passive: false });
 
-    if (_crown) {
-      let dragging = false;
-      let lastY = 0;
+    let dragPointerId = null;
+    let lastY = 0;
 
-      _crown.addEventListener('mousedown', (e) => {
-        dragging = true;
+    _crown.addEventListener('pointerdown', (e) => {
+      if (dragPointerId !== null || e.button !== 0) return;
+      _crown.setPointerCapture(e.pointerId);
+      dragPointerId = e.pointerId;
+      lastY = e.clientY;
+      _crown.classList.add('pressed');
+      e.preventDefault();
+    });
+
+    _crown.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== dragPointerId) return;
+      // 鼠标和手指共用原有的拖动步进，滚轮仍单独处理。
+      const dy = lastY - e.clientY;
+      if (Math.abs(dy) > 30) {
+        const steps = Math.floor(Math.abs(dy) / 30);
+        const delta = dy < 0 ? 1 : -1;
+        for (let i = 0; i < steps; i++) _emit(delta);
         lastY = e.clientY;
-        _crown.classList.add('pressed');
-        e.preventDefault();
-      });
+      }
+    });
 
-      document.addEventListener('mousemove', (e) => {
-        if (!dragging) return;
-        const dy = lastY - e.clientY;
-        if (Math.abs(dy) > 30) {
-          const steps = Math.floor(Math.abs(dy) / 30);
-          const delta = dy < 0 ? 1 : -1;
-          for (let i = 0; i < steps; i++) _emit(delta);
-          lastY = e.clientY;
-        }
-      });
-
-      document.addEventListener('mouseup', () => {
-        if (!dragging) return;
-        dragging = false;
-        _crown.classList.remove('pressed');
-      });
+    function endDrag(e) {
+      if (e.pointerId !== dragPointerId) return;
+      dragPointerId = null;
+      _crown.classList.remove('pressed');
     }
+
+    _crown.addEventListener('pointerup', endDrag);
+    _crown.addEventListener('pointercancel', endDrag);
+    _crown.addEventListener('lostpointercapture', endDrag);
 
     requestAnimationFrame(_update);
   }
