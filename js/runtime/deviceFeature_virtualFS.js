@@ -83,7 +83,7 @@ const DeviceFeatureVirtualFS = (() => {
    */
   function toInternalPath(normalized) {
     if (_bundleName) {
-      const dataPrefix = '/user/ace/data/' + _bundleName + '/';
+      const dataPrefix = 'user/ace/data/' + _bundleName + '/';
       if (normalized.startsWith(dataPrefix)) {
         return 'internal://app/' + normalized.substring(dataPrefix.length);
       }
@@ -290,17 +290,42 @@ const DeviceFeatureVirtualFS = (() => {
   }
 
   /**
-   * Get info about a path
+   * Get metadata for a file or an implicit directory.
    */
-  function getInfo(uri, callbacks) {
-    const path = normalizePath(uri);
-    if (store.has(path)) {
-      if (callbacks && typeof callbacks.success === 'function') callbacks.success({
-        size: store.get(path) instanceof ArrayBuffer ? store.get(path).byteLength : new TextEncoder().encode(store.get(path)).length,
-        exist: true,
-      });
-    } else {
-      if (callbacks && typeof callbacks.fail === 'function') callbacks.fail('Not found', 301);
+  function get(uri, recursive, callbacks) {
+    const path = normalizePath(uri).replace(/\\/g, '/');
+    const content = store.get(path);
+    const children = [];
+    const prefix = path ? path + '/' : '';
+
+    if (content === undefined) {
+      for (const storedPath of store.keys()) {
+        if (!storedPath.startsWith(prefix)) continue;
+        const relative = storedPath.substring(prefix.length);
+        if (!relative) continue;
+        const name = relative.split('/')[0];
+        if (!children.some(child => child.name === name)) children.push({ name, path: prefix + name });
+      }
+    }
+
+    if (content !== undefined || children.length > 0 || path === '') {
+      const isFile = content !== undefined;
+      const result = {
+        uri: toInternalPath(path),
+        length: isFile ? (content instanceof ArrayBuffer ? content.byteLength : new TextEncoder().encode(content).length) : 0,
+        lastModifiedTime: 0,
+        type: isFile ? 'file' : 'dir',
+      };
+      if (!isFile && recursive) {
+        result.subFiles = children.map(child => {
+          let childResult;
+          get(child.path, true, { success(value) { childResult = value; } });
+          return childResult;
+        });
+      }
+      if (callbacks && typeof callbacks.success === 'function') callbacks.success(result);
+    } else if (callbacks && typeof callbacks.fail === 'function') {
+      callbacks.fail('File not found', 301);
     }
     if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
   }
@@ -355,5 +380,5 @@ const DeviceFeatureVirtualFS = (() => {
     keys.forEach(k => localStorage.removeItem(k));
   }
 
-  return { init, setBundleName, getBundleName, readText, readArrayBuffer, readResourceArrayBuffer, writeText, writeFile, list, mkdir, deleteFile, move, copy, getInfo, importFiles, clear };
+  return { init, setBundleName, getBundleName, readText, readArrayBuffer, readResourceArrayBuffer, writeText, writeFile, list, mkdir, deleteFile, move, copy, get, importFiles, clear };
 })();

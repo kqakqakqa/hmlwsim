@@ -72,13 +72,13 @@ const ApiSimFile = (() => {
     });
   }
 
-  function getInfo(params) {
-    DeviceFeatureVirtualFS.getInfo(params.uri, {
+  function get(params) {
+    DeviceFeatureVirtualFS.get(params.uri, params.recursive, {
       success: params.success,
       fail: params.fail,
       complete: params.complete,
     });
   }
 
-  return { readText, readArrayBuffer, writeText, list, mkdir, delete: delete_, move, copy, getInfo };
+  return { readText, readArrayBuffer, writeText, list, mkdir, delete: delete_, move, copy, get };
 })();
