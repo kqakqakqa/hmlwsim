@@ -4,7 +4,7 @@
  * 这里只负责按矩阵画到 canvas 上。
  */
 const ComponentViewQrcode = (() => {
-  const QUIET_ZONE = 5;     // 二维码四周的静区宽度，单位是模块数
+  const BORDER_PX = 1;     // 真机四周固定留 1 像素，不随二维码模块尺寸变化。
   const MAX_LENGTH = 256;   // value 长度上限
   const CIRCLE = 'circle';
 
@@ -45,15 +45,12 @@ const ComponentViewQrcode = (() => {
     // 二维码大小完全跟随组件内容区：宽高不一致时取较小值做边长并居中，
     // 组件给多大就画多大，不会再画出框外，也没有额外的最小边长限制。
     const side = Math.min(width, height);
-    const left = (width - side) / 2;
-    const top = (height - side) / 2;
+    const contentSide = side - BORDER_PX * 2;
+    if (contentSide <= 0) return;
     const count = matrix.getModuleCount();
-    // 边长按「矩阵模块数 + 两侧静区」等分，静区算在组件框内部，
-    // 所以含白边在内仍然正好铺满框，不会撑破。
-    const moduleSize = side / (count + QUIET_ZONE * 2);
-    // 码体相对整块方形区域的内缩量，5 格白边就落在这段空白里。
-    const originX = left + QUIET_ZONE * moduleSize;
-    const originY = top + QUIET_ZONE * moduleSize;
+    const moduleSize = contentSide / count;
+    const originX = (width - side) / 2 + BORDER_PX;
+    const originY = (height - side) / 2 + BORDER_PX;
 
     ctx.fillStyle = getComputedStyle(el).color;
     const circle = String(state.attrs.type || '') === CIRCLE;

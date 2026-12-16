@@ -29,6 +29,8 @@ const CSSAdapter = (() => {
 list {
   display: flex;
   flex-direction: column;
+  /* 真机 Lite Wearable 的 list 不响应 justify-content，模拟器也必须忽略。 */
+  justify-content: flex-start !important;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
