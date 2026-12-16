@@ -107,13 +107,14 @@ stack > * {
   top: 0;
   left: 0;
 }
-/* progress / qrcode / chart 由 canvas 自绘，宿主只负责尺寸和裁剪。
+/* progress / qrcode / chart 由 canvas 自绘，switch 由内联 SVG 自绘，宿主只负责尺寸和裁剪。
    progress 在真机上不是 HTML 元素，渲染时会换成 div，所以按属性选。 */
 [data-simulator-view-host] {
   display: block;
   overflow: hidden;
 }
-[data-simulator-view-host] > canvas {
+[data-simulator-view-host] > canvas,
+[data-simulator-view-host] > svg {
   display: block;
   width: 100%;
   height: 100%;
@@ -128,8 +129,14 @@ input, button {
   appearance: none;
   font-size: inherit;
 }
-input[type="button"] {
-  background: #0071e3;
+/* 默认按钮外观只是兜底，用 :where() 保持 0 优先级：应用写给 input 的 class/内联样式
+   （例如关于应用页 .icon 的透明底、0 圆角、background-image）必须能覆盖它，不能反过来被杀掉。
+   background-origin/clip 用 border-box，让 input 的背景图和真机一样铺在整个控件矩形上，
+   不受这里的默认 padding 影响。 */
+:where(input[type="button"]) {
+  background-color: #0071e3;
+  background-origin: border-box;
+  background-clip: border-box;
   color: #fff;
   padding: 16px 36px;
   border-radius: 999px;

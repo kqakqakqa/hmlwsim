@@ -32,6 +32,15 @@ const ApiSimFile = (() => {
     });
   }
 
+  // 官方文档 FileWriteArrayBufferOption：buffer 为 Uint8Array，position 默认 0，append=true 时 position 无效
+  function writeArrayBuffer(params) {
+    DeviceFeatureVirtualFS.writeArrayBuffer(params.uri, params.buffer, params.position, params.append, {
+      success: params.success,
+      fail: params.fail,
+      complete: params.complete,
+    });
+  }
+
   function list(params) {
     DeviceFeatureVirtualFS.list(params.uri, {
       success: params.success,
@@ -41,7 +50,15 @@ const ApiSimFile = (() => {
   }
 
   function mkdir(params) {
-    DeviceFeatureVirtualFS.mkdir(params.uri, {
+    DeviceFeatureVirtualFS.mkdir(params.uri, params.recursive, {
+      success: params.success,
+      fail: params.fail,
+      complete: params.complete,
+    });
+  }
+
+  function rmdir(params) {
+    DeviceFeatureVirtualFS.rmdir(params.uri, params.recursive, {
       success: params.success,
       fail: params.fail,
       complete: params.complete,
@@ -80,5 +97,5 @@ const ApiSimFile = (() => {
     });
   }
 
-  return { readText, readArrayBuffer, writeText, list, mkdir, delete: delete_, move, copy, get };
+  return { readText, readArrayBuffer, writeText, writeArrayBuffer, list, mkdir, rmdir, delete: delete_, move, copy, get };
 })();

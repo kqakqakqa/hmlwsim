@@ -85,6 +85,21 @@ function createSandbox() {
     return src;
   }
 
+  // CSS 里的 url(...)（background-image）和 image 的 src 一样是应用资源路径，
+  // 浏览器却按页面地址把它解析成 http://localhost/common/xxx.png（404）。
+  // 所以样式表文本和内联样式里的 url(...) 都要经同一套资源解析换成可显示的 blob/data URL。
+  function _resolveCssUrls(css) {
+    if (typeof css !== 'string' || css.indexOf('url(') < 0) return css;
+    const cache = new Map();
+    return css.replace(/url\(\s*(['"]?)(.*?)\1\s*\)/g, (match, quote, target) => {
+      const raw = target.trim();
+      if (!raw) return match;
+      if (!cache.has(raw)) cache.set(raw, _resolveImageSrc(raw));
+      const resolved = cache.get(raw);
+      return resolved && resolved !== raw ? `url("${resolved}")` : match;
+    });
+  }
+
   // componentView*.js 是可选增强（progress / qrcode / chart 用 canvas 自绘）。
   // 万一它没加载上（比如浏览器用了旧的 index.html 缓存），不能让整页渲染直接抛错 ——
   // 那样连 $refs 都会丢，应用侧读 $refs.xxx 会接着炸。缺了就退化成普通元素。
@@ -309,6 +324,7 @@ function createSandbox() {
 
   // 自定义属性（--xxx）不能像普通 CSS 属性那样直接挂在 style 对象上，必须走 setProperty。
   function applyStyleValue(el, cssProp, value) {
+    if (cssProp === 'background-image') value = _resolveCssUrls(String(value));
     if (cssProp.startsWith('--')) el.style.setProperty(cssProp, value);
     else el.style[cssProp] = value;
   }
@@ -668,7 +684,7 @@ function createSandbox() {
         }
         css += '}\n';
       }
-      return css;
+      return _resolveCssUrls(css);
     };
 
     _lastViewModel = vm;
@@ -823,6 +839,7 @@ function createSandbox() {
     getAppExports: () => _appExports,
     getLastViewModel: () => _lastViewModel,
     getLastError: () => _lastError,
+    resolveCssUrls: _resolveCssUrls,
   };
 }
 

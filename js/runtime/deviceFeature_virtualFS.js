@@ -7,12 +7,17 @@
  */
 const DeviceFeatureVirtualFS = (() => {
   const store = new Map();
+  // 显式创建过的目录（空目录也要能存在、能被 get/delete/rmdir 看到）；
+  // 有文件或子目录在下面的路径同样视为存在的目录，见 dirExists()。
+  const dirs = new Set();
   const LS_PREFIX = 'hmlwsim_fs_';
   const LS_BINARY_PREFIX = 'hmlwsim_binary_';
+  const LS_DIR_PREFIX = 'hmlwsim_dir_';
   let _bundleName = '';
 
   function setBundleName(name) {
     _bundleName = name;
+    if (name) addDir('user/ace/data/' + name);
   }
 
   function getBundleName() {
@@ -29,6 +34,8 @@ const DeviceFeatureVirtualFS = (() => {
         const path = key.substring(LS_BINARY_PREFIX.length);
         const binary = atob(localStorage.getItem(key));
         store.set(path, Uint8Array.from(binary, ch => ch.charCodeAt(0)).buffer);
+      } else if (key.startsWith(LS_DIR_PREFIX)) {
+        dirs.add(key.substring(LS_DIR_PREFIX.length));
       } else if (key.startsWith(LS_PREFIX)) {
         const path = key.substring(LS_PREFIX.length);
         store.set(path, localStorage.getItem(key));
@@ -76,6 +83,35 @@ const DeviceFeatureVirtualFS = (() => {
     }
     
     return resolvePath(normalized);
+  }
+
+  function parentOf(path) {
+    const i = path.lastIndexOf('/');
+    return i < 0 ? '' : path.substring(0, i);
+  }
+
+  function addDir(path) {
+    if (!path) return;
+    dirs.add(path);
+    try { localStorage.setItem(LS_DIR_PREFIX + path, '1'); } catch (e) {}
+  }
+
+  function childrenUnder(path) {
+    const prefix = path ? path + '/' : '';
+    const result = [];
+    for (const key of store.keys()) {
+      if (key.startsWith(prefix) && key.length > prefix.length) result.push(key);
+    }
+    for (const d of dirs) {
+      if (d.startsWith(prefix) && d.length > prefix.length) result.push(d);
+    }
+    return result;
+  }
+
+  function dirExists(path) {
+    if (!path) return true;
+    if (dirs.has(path)) return true;
+    return childrenUnder(path).length > 0;
   }
 
   /**
@@ -182,6 +218,42 @@ const DeviceFeatureVirtualFS = (() => {
   }
 
   /**
+   * 写二进制文件（@system.file.writeArrayBuffer 的底层实现）。
+   * 按官方文档 FileWriteArrayBufferOption：buffer 为 Uint8Array；position 是写入起始偏移
+   * （默认 0，从该位置覆盖写，前后原有内容保留）；append 为 true 时追加到文件末尾、position 无效；
+   * 文件不存在则创建。success 回调无参数。
+   */
+  function writeArrayBuffer(uri, buffer, position, append, callbacks) {
+    if (!(buffer instanceof Uint8Array)) {
+      if (callbacks && typeof callbacks.fail === 'function') callbacks.fail('Invalid parameter', 202);
+      if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
+      return;
+    }
+    const path = normalizePath(uri);
+    const previous = store.get(path);
+    let prevBytes;
+    if (previous === undefined) prevBytes = new Uint8Array(0);
+    else if (typeof previous === 'string') prevBytes = new TextEncoder().encode(previous);
+    else prevBytes = new Uint8Array(previous);
+    let result;
+    if (append) {
+      result = new Uint8Array(prevBytes.length + buffer.length);
+      result.set(prevBytes, 0);
+      result.set(buffer, prevBytes.length);
+    } else {
+      const offset = position !== undefined && position !== null && position > 0 ? Math.floor(position) : 0;
+      result = new Uint8Array(Math.max(prevBytes.length, offset + buffer.length));
+      result.set(prevBytes, 0);
+      result.set(buffer, offset);
+    }
+    const data = result.buffer;
+    store.set(path, data);
+    persist(path, data);
+    if (callbacks && typeof callbacks.success === 'function') callbacks.success();
+    if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
+  }
+
+  /**
    * Write file (alias for writeText without append, used by app.js)
    */
   function writeFile(uri, text) {
@@ -226,24 +298,105 @@ const DeviceFeatureVirtualFS = (() => {
 
   /**
    * Create directory
+   * 真机行为：目录真实存在，空目录也能被 get/delete/rmdir 看到；已存在时 fail。
+   * recursive=true 会补建缺失的上级目录，recursive=false 时上级目录必须已存在。
    */
-  function mkdir(uri, callbacks) {
+  function mkdir(uri, recursive, callbacks) {
     const path = normalizePath(uri);
-    // Directories are implicit in our Map-based FS
+    if (!path || store.has(path) || dirExists(path)) {
+      if (callbacks && typeof callbacks.fail === 'function') callbacks.fail('Directory already exists', 300);
+      if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
+      return;
+    }
+    const parent = parentOf(path);
+    if (parent && !dirExists(parent)) {
+      if (!recursive) {
+        if (callbacks && typeof callbacks.fail === 'function') callbacks.fail('No such file or directory', 202);
+        if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
+        return;
+      }
+      const parts = path.split('/');
+      let cur = '';
+      for (let i = 0; i < parts.length - 1; i++) {
+        cur = cur ? cur + '/' + parts[i] : parts[i];
+        if (!dirExists(cur)) addDir(cur);
+      }
+    }
+    addDir(path);
     if (callbacks && typeof callbacks.success === 'function') callbacks.success();
     if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
   }
 
   /**
-   * Delete file
+   * Delete file or empty directory
+   * 真机行为：文件删除成功；空目录可删除；不存在的路径、非空目录都 fail(..., 301)。
    */
   function deleteFile(uri, callbacks) {
     const path = normalizePath(uri);
-    store.delete(path);
-    try {
-      localStorage.removeItem(LS_PREFIX + path);
-      localStorage.removeItem(LS_BINARY_PREFIX + path);
-    } catch (e) {}
+    if (store.has(path)) {
+      store.delete(path);
+      try {
+        localStorage.removeItem(LS_PREFIX + path);
+        localStorage.removeItem(LS_BINARY_PREFIX + path);
+      } catch (e) {}
+      if (callbacks && typeof callbacks.success === 'function') callbacks.success();
+      if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
+      return;
+    }
+    if (dirExists(path)) {
+      if (childrenUnder(path).length > 0) {
+        if (callbacks && typeof callbacks.fail === 'function') callbacks.fail('Directory not empty', 301);
+        if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
+        return;
+      }
+      dirs.delete(path);
+      try { localStorage.removeItem(LS_DIR_PREFIX + path); } catch (e) {}
+      if (callbacks && typeof callbacks.success === 'function') callbacks.success();
+      if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
+      return;
+    }
+    if (callbacks && typeof callbacks.fail === 'function') callbacks.fail('File not found', 301);
+    if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
+  }
+
+  /**
+   * Remove directory
+   * 真机行为：非空目录在 recursive 为 false 时 fail(..., 301) 且内容保留；
+   * recursive 为 true 时连同子文件、子目录一起删除。
+   */
+  function rmdir(uri, recursive, callbacks) {
+    const path = normalizePath(uri);
+    if (!path || store.has(path) || !dirExists(path)) {
+      if (callbacks && typeof callbacks.fail === 'function') callbacks.fail('File not found', 301);
+      if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
+      return;
+    }
+    const children = childrenUnder(path);
+    if (children.length > 0 && !recursive) {
+      if (callbacks && typeof callbacks.fail === 'function') callbacks.fail('Directory not empty', 301);
+      if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
+      return;
+    }
+    const prefix = path + '/';
+    const removedFiles = [];
+    for (const key of store.keys()) {
+      if (key.startsWith(prefix)) removedFiles.push(key);
+    }
+    for (const key of removedFiles) {
+      store.delete(key);
+      try {
+        localStorage.removeItem(LS_PREFIX + key);
+        localStorage.removeItem(LS_BINARY_PREFIX + key);
+      } catch (e) {}
+    }
+    const removedDirs = [];
+    for (const d of dirs) {
+      if (d === path || d.startsWith(prefix)) removedDirs.push(d);
+    }
+    for (const d of removedDirs) {
+      dirs.delete(d);
+      try { localStorage.removeItem(LS_DIR_PREFIX + d); } catch (e) {}
+    }
     if (callbacks && typeof callbacks.success === 'function') callbacks.success();
     if (callbacks && typeof callbacks.complete === 'function') callbacks.complete();
   }
@@ -299,8 +452,8 @@ const DeviceFeatureVirtualFS = (() => {
     const prefix = path ? path + '/' : '';
 
     if (content === undefined) {
-      for (const storedPath of store.keys()) {
-        if (!storedPath.startsWith(prefix)) continue;
+      const entries = childrenUnder(path);
+      for (const storedPath of entries) {
         const relative = storedPath.substring(prefix.length);
         if (!relative) continue;
         const name = relative.split('/')[0];
@@ -308,7 +461,7 @@ const DeviceFeatureVirtualFS = (() => {
       }
     }
 
-    if (content !== undefined || children.length > 0 || path === '') {
+    if (content !== undefined || dirExists(path) || path === '') {
       const isFile = content !== undefined;
       const result = {
         uri: toInternalPath(path),
@@ -372,13 +525,14 @@ const DeviceFeatureVirtualFS = (() => {
 
   function clear() {
     store.clear();
+    dirs.clear();
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key.startsWith(LS_PREFIX) || key.startsWith(LS_BINARY_PREFIX)) keys.push(key);
+      if (key.startsWith(LS_PREFIX) || key.startsWith(LS_BINARY_PREFIX) || key.startsWith(LS_DIR_PREFIX)) keys.push(key);
     }
     keys.forEach(k => localStorage.removeItem(k));
   }
 
-  return { init, setBundleName, getBundleName, readText, readArrayBuffer, readResourceArrayBuffer, writeText, writeFile, list, mkdir, deleteFile, move, copy, get, importFiles, clear };
+  return { init, setBundleName, getBundleName, readText, readArrayBuffer, readResourceArrayBuffer, writeText, writeArrayBuffer, writeFile, list, mkdir, rmdir, deleteFile, move, copy, get, importFiles, clear };
 })();

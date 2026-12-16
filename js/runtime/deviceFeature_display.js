@@ -114,6 +114,8 @@ const DeviceFeatureDisplay = (() => {
     s2.textContent = vmStyles;
     frag.appendChild(s2);
     if (extraCss) {
+      // 单独编译出来的页面 .css 里同样可能有 background-image: url(...)，和 ViewModel 样式表一样先换算资源路径。
+      if (Sandbox.resolveCssUrls) extraCss = Sandbox.resolveCssUrls(extraCss);
       const s3 = document.createElement('style');
       s3.textContent = extraCss;
       frag.appendChild(s3);

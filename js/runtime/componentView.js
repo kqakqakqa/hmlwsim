@@ -1,10 +1,13 @@
 /**
  * Component View
- * progress / qrcode / chart 在真机上由框架底层自绘（不是 HTML 元素），
- * 浏览器里没有对应实现，只能挂一张 canvas 自己画。
+ * progress / qrcode / chart / switch 在真机上由框架底层自绘（不是 HTML 元素），
+ * 浏览器里没有对应实现，只能自己画。
  *
- * 这里只负责三件通用的事：挂 canvas、等布局完成后触发首帧重绘、属性变化时重绘。
- * 画什么由各控件自己注册的 renderer 决定。
+ * 两种实现方式，由注册的 renderer 决定：
+ *   - canvas 位图：renderer.paint(el, ctx, width, height, state)，由这里负责挂 canvas、
+ *     等布局完成后触发首帧重绘、属性变化时重绘（progress / qrcode / chart）。
+ *   - DOM/SVG 节点：renderer.createDom(el, state) 返回子节点、renderer.updateDom(el, state)
+ *     在属性变化时改节点属性。几何形状交给浏览器自己按 CSS/viewBox 缩放，不需要尺寸和位图重绘（switch）。
  */
 const ComponentView = (() => {
   const _renderers = {};
@@ -44,19 +47,31 @@ const ComponentView = (() => {
     if (!renderer) return el;
     pruneDetached();
 
-    const canvas = document.createElement('canvas');
-    canvas.setAttribute('data-simulator-view', tag);
     const state = {
       tag,
       renderer,
-      canvas,
-      ctx: canvas.getContext('2d'),
       attrs: {},
       pending: false,
     };
     el._componentView = state;
     // 宿主样式（display / overflow / color 默认值）由 css-adapter 按这个属性给出。
     el.setAttribute('data-simulator-view-host', tag);
+
+    if (typeof renderer.createDom === 'function') {
+      // SVG/元素实现：子节点自己跟着宿主尺寸缩放，不挂 canvas，也不需要 ResizeObserver。
+      const view = renderer.createDom(el, state);
+      if (view) {
+        state.view = view;
+        el.appendChild(view);
+      }
+      if (renderer.init) renderer.init(el, state);
+      return el;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('data-simulator-view', tag);
+    state.canvas = canvas;
+    state.ctx = canvas.getContext('2d');
     el.appendChild(canvas);
 
     if (renderer.init) renderer.init(el, state);
@@ -72,7 +87,12 @@ const ComponentView = (() => {
     if (!state) return false;
     if (state.renderer.attrs && state.renderer.attrs.indexOf(key) < 0) return false;
     state.attrs[key] = value;
-    schedulePaint(el);
+    if (typeof state.renderer.updateDom === 'function') {
+      // DOM/SVG 节点不依赖布局尺寸，属性变化直接同步改，不用等 rAF 或 ResizeObserver。
+      try { state.renderer.updateDom(el, state); } catch (e) { console.error('[ComponentView] update failed:', state.tag, e); }
+    } else {
+      schedulePaint(el);
+    }
     return true;
   }
 
@@ -80,6 +100,11 @@ const ComponentView = (() => {
     const state = el._componentView;
     if (!state || !el.isConnected) return;
     state.pending = false;
+
+    if (typeof state.renderer.updateDom === 'function') {
+      try { state.renderer.updateDom(el, state); } catch (e) { console.error('[ComponentView] update failed:', state.tag, e); }
+      return;
+    }
 
     // 画布铺满宿主的内容区，所以直接用它自己的尺寸：clientWidth 含 padding，
     // 有 padding 的组件（比如带 padding 的弧形进度条）用宿主尺寸会算偏。

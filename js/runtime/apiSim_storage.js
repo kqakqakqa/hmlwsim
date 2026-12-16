@@ -25,6 +25,8 @@ const ApiSimStorage = (() => {
   function delete_(params) {
     DeviceFeatureVirtualFS.deleteFile(KV_PREFIX + params.key, {
       success: params.success,
+      // storage.delete 保持原有语义：键不存在也按成功处理（VirtualFS.deleteFile 对不存在的路径会 fail 301）
+      fail() { params.success && params.success(); },
       complete: params.complete,
     });
   }
