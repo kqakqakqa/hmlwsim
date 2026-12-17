@@ -7,6 +7,7 @@ const DeviceFeaturePageNav = (() => {
   let _currentPage = null;
   let _pageHistory = [];
   let _navigateCallback = null; // Called by apiSim_router to trigger navigation
+  let _pageChangeCallback = null; // Called whenever the current page changes
   let _appData = null;
 
   /**
@@ -39,6 +40,19 @@ const DeviceFeaturePageNav = (() => {
   }
 
   /**
+   * Register a callback fired with the current page (or null) when the page changes.
+   * 面板据此高亮当前页。
+   */
+  function onPageChange(callback) {
+    _pageChangeCallback = callback;
+  }
+
+  function notifyPageChange() {
+    if (!_pageChangeCallback) return;
+    try { _pageChangeCallback(_currentPage); } catch (e) { console.error('[PageNav] onPageChange error:', e); }
+  }
+
+  /**
    * Destroy current page: call onHide → onDestroy, cleanup reactive
    */
   function destroyCurrentPage() {
@@ -55,6 +69,7 @@ const DeviceFeaturePageNav = (() => {
 
     Sandbox.cleanupReactive();
     _currentPage = null;
+    notifyPageChange();
   }
 
   /**
@@ -131,6 +146,7 @@ const DeviceFeaturePageNav = (() => {
     // Store current page
     _currentPage = { uri: pageUri, path: pagePath, exports: pageExports, data: pageExports._data };
     _pageHistory.push(_currentPage);
+    notifyPageChange();
 
     if (params) Object.assign(pageExports._data, params);
 
@@ -244,7 +260,7 @@ const DeviceFeaturePageNav = (() => {
   }
 
   return {
-    setAppData, onNavigate, getNavigateCallback, getCurrentPage,
+    setAppData, onNavigate, getNavigateCallback, getCurrentPage, onPageChange,
     destroyCurrentPage, navigateTo, clear,
   };
 })();

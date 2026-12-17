@@ -14,6 +14,8 @@ const App = (() => {
     DeviceFeatureVirtualFS.init();
     setupDropZone();
     setupControlsDrawer();
+    setupPagesPanel();
+    setupDevChannel();
     setupPreviewFit();
     setupControls();
     setupWearenginePanel();
@@ -25,6 +27,7 @@ const App = (() => {
     setupResetButton();
     setupScreenshot();
     log('Simulator ready. Drag a .app / .hap / .bin file onto the watch.', 'info');
+    log('Dev channel: window.__hmlwsim.page (current page exports) / window.__hmlwsim.app (app.js exports).', 'info');
   }
 
   function setupLocalSelectAll() {
@@ -106,6 +109,73 @@ const App = (() => {
     drawer.addEventListener('close', () => {
       toggle.setAttribute('aria-expanded', String(drawer.matches(':modal')));
     });
+  }
+
+  function setupPagesPanel() {
+    // 页面列表来自 config.json 的 module.js[0].pages；点击直接走 navigateTo，等同应用内 router.replace。
+    DeviceFeaturePageNav.onPageChange((page) => setActivePage(page ? page.uri : null));
+  }
+
+  function renderPagesPanel(pages) {
+    const list = document.getElementById('pages-list');
+    const empty = document.getElementById('pages-empty');
+    if (!list || !empty) return;
+    list.textContent = '';
+    const uris = Array.isArray(pages) ? pages : [];
+    if (uris.length === 0) {
+      empty.textContent = 'No pages declared in config.json';
+      empty.hidden = false;
+      return;
+    }
+    empty.hidden = true;
+    uris.forEach(uri => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'page-btn';
+      btn.dataset.uri = uri;
+      btn.textContent = uri;
+      btn.title = uri;
+      btn.addEventListener('click', () => {
+        DeviceFeaturePageNav.navigateTo(uri, {});
+      });
+      list.appendChild(btn);
+    });
+    const current = DeviceFeaturePageNav.getCurrentPage();
+    setActivePage(current ? current.uri : null);
+  }
+
+  function setActivePage(uri) {
+    // 应用内 router 传来的 uri 可能带前导斜杠，比较前统一去掉。
+    const active = uri ? String(uri).replace(/^\/+/, '') : null;
+    document.querySelectorAll('#pages-list .page-btn').forEach(btn => {
+      const isCurrent = active !== null && String(btn.dataset.uri).replace(/^\/+/, '') === active;
+      btn.classList.toggle('current', isCurrent);
+      if (isCurrent) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
+  }
+
+  function setupDevChannel() {
+    // 开发者通道：一个全局变量分别拿当前页模块的导出对象（ViewModel 实例，页面里 this 的数据在 _data 上）
+    // 和 app.js 模块的导出对象（onCreate/onDestroy/getImports 所在对象，也就是 $app）。
+    // 用 getter 而不是存值：切换页面、重启应用（Sandbox 会被整个替换）后都自动指向新对象。
+    const channel = {};
+    Object.defineProperties(channel, {
+      page: {
+        enumerable: true,
+        get() {
+          const current = DeviceFeaturePageNav.getCurrentPage();
+          return current ? current.exports : null;
+        },
+      },
+      app: {
+        enumerable: true,
+        get() {
+          return Sandbox.getAppExports();
+        },
+      },
+    });
+    Object.defineProperty(window, '__hmlwsim', { value: channel, configurable: true });
   }
 
   function setupPreviewFit() {
@@ -562,6 +632,7 @@ const App = (() => {
 
       const appData = await Unpacker.loadFromFile(file);
       _appData = appData;
+      renderPagesPanel(appData.pages);
 
       // Set bundle name for file system paths
       DeviceFeatureVirtualFS.setBundleName(appData.bundleName);

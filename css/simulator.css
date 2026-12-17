@@ -452,6 +452,94 @@ textarea {
   color: #e30000;
 }
 
+/* Dev channel hint: 让使用者知道 window.__hmlwsim 的存在和两个通道分别是什么 */
+.dev-channel-hint {
+  background: #eef6ff;
+  border: 0.0625rem solid #cfe3fb;
+  border-radius: 1rem;
+  padding: 0.875rem;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: #1d1d1f;
+}
+
+.dev-channel-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-bottom: 0.125rem;
+}
+
+.dev-channel-desc {
+  color: #65656d;
+  margin-bottom: 0.5rem;
+}
+
+.dev-channel-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  margin-top: 0.375rem;
+}
+
+.dev-channel-row code {
+  font-family: monospace;
+  font-size: 0.8125rem;
+  color: #005bb5;
+}
+
+.dev-channel-row span {
+  color: #65656d;
+}
+
+/* Pages panel */
+.pages-empty {
+  font-size: 0.8125rem;
+  color: #86868b;
+  padding: 0 0.125rem;
+}
+
+.pages-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-height: 12rem;
+  overflow-y: auto;
+}
+
+.pages-list:empty {
+  display: none;
+}
+
+.page-btn {
+  flex-shrink: 0;
+  width: 100%;
+  padding: 0.375rem 0.625rem;
+  background: #ffffff;
+  border: 0.0625rem solid #d2d2d7;
+  border-radius: 0.5rem;
+  color: #1d1d1f;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.2s, border-color 0.2s, color 0.2s;
+}
+
+.page-btn:hover {
+  background: #ffffff;
+  border-color: #0071e3;
+  color: #0071e3;
+}
+
+.page-btn.current {
+  background: #0071e3;
+  border-color: #0071e3;
+  color: #ffffff;
+}
+
 .preset-btn {
   padding: 0.3125rem 0.625rem;
   background: #ffffff;

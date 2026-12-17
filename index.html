@@ -17,6 +17,17 @@
         <h1 id="controls-title">Simulator controls</h1>
         <button id="controls-close" type="button" aria-label="Close controls">×</button>
       </div>
+      <h2>Pages</h2>
+      <div class="control-group" id="pages-panel">
+        <div id="pages-empty" class="pages-empty">Load an app to list its pages</div>
+        <div id="pages-list" class="pages-list"></div>
+      </div>
+      <div class="dev-channel-hint" id="dev-channel-hint" role="note">
+        <div class="dev-channel-title">Dev channel</div>
+        <div class="dev-channel-desc">Inspect from the browser console:</div>
+        <div class="dev-channel-row"><code>window.__hmlwsim.page</code><span>Current page's JS environment (page module exports)</span></div>
+        <div class="dev-channel-row"><code>window.__hmlwsim.app</code><span>app.js environment (application module exports)</span></div>
+      </div>
       <h2>Device</h2>
       <div class="control-group">
         <label>Screen Shape</label>
