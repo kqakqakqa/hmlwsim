@@ -3,6 +3,12 @@
  * 做成工厂：每次 create() 绑定一个沙箱实例的响应式系统、图片/CSS 地址解析器和最近的 ViewModel。
  */
 const SandboxRenderer = (() => {
+  // 真机上绑定了这些屏幕触摸事件的元素才参与命中，没绑定的元素对触摸穿透。
+  const TOUCH_EVENT_NAMES = new Set([
+    'click', 'doubleclick', 'longpress', 'longpressrelease',
+    'touchstart', 'touchmove', 'touchend', 'touchcancel', 'swipe',
+  ]);
+
   function create({ reactive, proxyItem, resolveImageSrc, resolveCssUrls, getLastViewModel }) {
     const _reactive = reactive;
     const _proxyItem = proxyItem;
@@ -148,11 +154,8 @@ const SandboxRenderer = (() => {
         if (!obj) return;
         for (const [event, handler] of Object.entries(obj)) {
           if (typeof handler === 'function') {
-            // 真机中子元素声明拖动处理后便消费手势，不需要应用调用 stopPropagation。
-            if (event === 'swipe' || event === 'touchstart' || event === 'touchmove') {
-              if (!el._simulatorDragEvents) el._simulatorDragEvents = new Set();
-              el._simulatorDragEvents.add(event);
-            }
+            // 真机上只有绑定了屏幕触摸事件的元素才参与命中；key 属于表冠输入，不影响触摸穿透。
+            if (TOUCH_EVENT_NAMES.has(event)) el._simulatorTouchBound = true;
             el.addEventListener(event, (e) => {
               // 真机上 swipe 由最近的处理组件消费，不再触发祖先的滑动返回。
               if (phase === 'stop' || phase === 'captureStop' || (event === 'swipe' && phase !== 'capture')) e.stopPropagation();

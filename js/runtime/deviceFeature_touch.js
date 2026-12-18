@@ -8,11 +8,34 @@ const DeviceFeatureTouch = (() => {
 
   let _gesture = null;
   let _suppressClick = false;
+  let _pendingClick = null;
+  let _lastHitTarget = null;
   let _watchContent = null;
 
   const LONG_PRESS_DELAY = 500;
-  const MOVE_THRESHOLD = 10;
+  // 真机上静止按下不会触发 touchstart，手指稍微移动（几个像素）就开始 touch 生命周期。
+  const MOVE_THRESHOLD = 3;
   const SWIPE_THRESHOLD = 60;
+
+  function screenRoot() {
+    return _watchContent.shadowRoot || _watchContent;
+  }
+
+  function elementsAt(clientX, clientY) {
+    const root = screenRoot();
+    if (root && typeof root.elementsFromPoint === 'function') return root.elementsFromPoint(clientX, clientY);
+    if (typeof document.elementsFromPoint === 'function') return document.elementsFromPoint(clientX, clientY);
+    return [];
+  }
+
+  // 真机上没有绑定屏幕触摸事件的元素不参与命中：从最上层往下找到第一个有绑定的元素。
+  function hitTargetAt(clientX, clientY, fallback) {
+    const stack = elementsAt(clientX, clientY);
+    for (const node of stack) {
+      if (node && node.nodeType === 1 && node._simulatorTouchBound) return node;
+    }
+    return fallback;
+  }
 
   // 点击、长按和 touch 均使用手表屏幕坐标，而不是浏览器窗口坐标。
   function coordinates(e, target) {
@@ -41,6 +64,7 @@ const DeviceFeatureTouch = (() => {
     if (!gesture) return;
     _gesture = null;
     _suppressClick = true;
+    _pendingClick = null;
     clearTimeout(gesture.timer);
     restoreSwiperSnap(gesture);
     if (gesture.touchStarted) emit('touchcancel', gesture);
@@ -72,15 +96,26 @@ const DeviceFeatureTouch = (() => {
       : node.getAttribute('vertical') === 'true';
   }
 
-  function dragOwner(target, direction) {
-    // 子元素先消费拖动；容器自身的监听不妨碍它滚动。
-    let node = target;
-    while (node && node !== _watchContent) {
-      if (node.tagName === 'LIST' && isVerticalScroller(node) === (direction === 'vertical')) return node;
-      if (node.tagName === 'SWIPER' && isVerticalScroller(node) === (direction === 'vertical')) return node;
-      const events = node._simulatorDragEvents;
-      if (events && (events.has('touchstart') || events.has('touchmove') || events.has('swipe'))) return null;
-      node = node.parentElement;
+  function isScrollableInDirection(node, direction) {
+    if (node.tagName !== 'LIST' && node.tagName !== 'SWIPER') return false;
+    return isVerticalScroller(node) === (direction === 'vertical');
+  }
+
+  function dragOwner(clientX, clientY, direction) {
+    // 真机实测：拖动从最上层往下命中，先遇到能滚的 list/swiper 就由它滚动；
+    // 先遇到绑定了屏幕触摸事件的元素，就只滚动它自身或其祖先里的滚动容器（例如 list-item 所属的 list、
+    // 轮播页内元素所属的 swiper），祖先里没有就不滚动，不会落到下层同级的列表/轮播上。
+    const stack = elementsAt(clientX, clientY);
+    for (const node of stack) {
+      if (!node || node.nodeType !== 1) continue;
+      if (isScrollableInDirection(node, direction)) return node;
+      if (!node._simulatorTouchBound) continue;
+      let ancestor = node.parentElement;
+      while (ancestor) {
+        if (isScrollableInDirection(ancestor, direction)) return ancestor;
+        ancestor = ancestor.parentElement;
+      }
+      return null;
     }
     return null;
   }
@@ -93,7 +128,7 @@ const DeviceFeatureTouch = (() => {
     if (!gesture.dragResolved) {
       const dx = point.globalX - gesture.start.globalX;
       const dy = point.globalY - gesture.start.globalY;
-      gesture.dragOwner = dragOwner(gesture.target, dragDirection(dx, dy));
+      gesture.dragOwner = dragOwner(gesture.last.clientX, gesture.last.clientY, dragDirection(dx, dy));
       gesture.dragResolved = true;
       const owner = gesture.dragOwner;
       if (owner && owner.tagName === 'SWIPER') {
@@ -149,10 +184,13 @@ const DeviceFeatureTouch = (() => {
     root.addEventListener('pointerdown', (e) => {
       if (!_enabled || _gesture || !e.isPrimary || e.button !== 0) return;
       _suppressClick = false;
+      _pendingClick = null;
+      const target = hitTargetAt(e.clientX, e.clientY, e.target);
+      _lastHitTarget = target;
       const gesture = {
-        target: e.target,
+        target,
         pointerId: e.pointerId,
-        start: coordinates(e, e.target),
+        start: coordinates(e, target),
         last: { clientX: e.clientX, clientY: e.clientY },
         moved: false,
         touchStarted: false,
@@ -187,11 +225,10 @@ const DeviceFeatureTouch = (() => {
       if (gesture.touchStarted) scrollDragOwner(gesture, coordinates(e, gesture.target));
       _gesture = null;
       clearTimeout(gesture.timer);
-      _suppressClick = gesture.moved || gesture.longPressed;
+      // 只有拖动会取消 click；真机上长按松手后 click 仍会触发。
+      _suppressClick = gesture.moved;
       if (gesture.touchStarted) emit('touchend', gesture);
-      finishSwiperDrag(gesture);
-      restoreSwiperSnap(gesture);
-      if (gesture.longPressed && !gesture.longPressReleased) emit('longpressrelease', gesture);
+      _pendingClick = _suppressClick ? null : { target: gesture.target, at: Date.now() };
 
       const point = coordinates(e, gesture.target);
       const dx = point.globalX - gesture.start.globalX;
@@ -200,22 +237,25 @@ const DeviceFeatureTouch = (() => {
       const absDy = Math.abs(dy);
       const dominant = Math.max(absDx, absDy);
 
-      if (dominant < SWIPE_THRESHOLD) return;
-
       let isSwipe = false;
-      if (absDx >= absDy) {
-        isSwipe = absDy / absDx < TAN_15;
-      } else {
-        isSwipe = absDx / absDy < TAN_15;
+      if (dominant >= SWIPE_THRESHOLD) {
+        if (absDx >= absDy) {
+          isSwipe = absDy / absDx < TAN_15;
+        } else {
+          isSwipe = absDx / absDy < TAN_15;
+        }
       }
 
-      if (!isSwipe) return;
-
-      const direction = absDx >= absDy
-        ? (dx > 0 ? 'right' : 'left')
-        : (dy > 0 ? 'down' : 'up');
-
-      emit('swipe', gesture, { direction, distance: dominant, dx, dy });
+      // 真机实测：轮播页内绑了 swipe 的元素先收到 swipe，随后轮播才切页并派发 change。
+      if (isSwipe) {
+        const direction = absDx >= absDy
+          ? (dx > 0 ? 'right' : 'left')
+          : (dy > 0 ? 'down' : 'up');
+        emit('swipe', gesture, { direction, distance: dominant, dx, dy });
+      }
+      finishSwiperDrag(gesture);
+      restoreSwiperSnap(gesture);
+      if (gesture.longPressed && !gesture.longPressReleased) emit('longpressrelease', gesture);
     }, { capture: true, passive: true });
 
     window.addEventListener('pointercancel', (e) => {
@@ -228,7 +268,7 @@ const DeviceFeatureTouch = (() => {
       if (document.hidden) cancel();
     });
 
-    // 保留原生控件点击，但拖动或长按后不能再误触发 click。
+    // 拖动后不能再误触发 click；click 的目标是穿透后的命中元素，而不是浏览器直接命中的元素。
     root.addEventListener('click', (e) => {
       if (!_enabled || (_suppressClick && e.detail > 0)) {
         _suppressClick = false;
@@ -236,12 +276,31 @@ const DeviceFeatureTouch = (() => {
         e.stopImmediatePropagation();
         return;
       }
+      if (e._simulatorSynthetic) {
+        Object.assign(e, coordinates(e, e.target));
+        return;
+      }
+      const pending = _pendingClick;
+      _pendingClick = null;
+      if (pending && Date.now() - pending.at < 1000 && pending.target.isConnected && pending.target !== e.target) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const click = new MouseEvent('click', {
+          bubbles: true, cancelable: true, composed: true, view: window,
+          detail: e.detail || 1, clientX: e.clientX, clientY: e.clientY,
+          screenX: e.screenX, screenY: e.screenY, button: 0,
+        });
+        click._simulatorSynthetic = true;
+        pending.target.dispatchEvent(click);
+        return;
+      }
       Object.assign(e, coordinates(e, e.target));
     }, true);
     root.addEventListener('dblclick', (e) => {
       if (!_enabled || _suppressClick) return;
+      const target = _lastHitTarget && _lastHitTarget.isConnected ? _lastHitTarget : e.target;
       emit('doubleclick', {
-        target: e.target,
+        target,
         last: { clientX: e.clientX, clientY: e.clientY },
       });
     }, true);
@@ -265,6 +324,8 @@ const DeviceFeatureTouch = (() => {
   function disable() {
     _enabled = false;
     _suppressClick = true;
+    _pendingClick = null;
+    _lastHitTarget = null;
     if (_gesture) {
       clearTimeout(_gesture.timer);
       restoreSwiperSnap(_gesture);
