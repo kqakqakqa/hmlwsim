@@ -213,6 +213,8 @@ const App = (() => {
     stopRuntime();
     DeviceFeatureVirtualFS.clear();
     DeviceFeatureVirtualFS.setBundleName(appData.bundleName);
+    // 模块目录跟随当前包（来自包内 config.json），资源解析按它定位
+    DeviceFeatureVirtualFS.setModuleDir(appData.moduleDir);
     DeviceFeatureVirtualFS.importFiles(appData.hapFiles, appData.bundleName);
 
     try {
@@ -242,6 +244,8 @@ const App = (() => {
 
       // Set bundle name for file system paths
       DeviceFeatureVirtualFS.setBundleName(appData.bundleName);
+      // 模块目录用包内 config.json 里的模块名，不写死 default
+      DeviceFeatureVirtualFS.setModuleDir(appData.moduleDir);
 
       log('Bundle: ' + appData.bundleName, 'info');
       log('Version: ' + appData.version + ' | Device: ' + appData.deviceType, 'info');

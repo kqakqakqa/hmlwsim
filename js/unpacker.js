@@ -22,6 +22,7 @@ const Unpacker = (() => {
       version: packed.packInfo.version || '1.0.0',
       versionCode: packed.packInfo.versionCode || 1,
       deviceType: packed.packInfo.deviceType || 'liteWearable',
+      moduleDir: 'default',
       pages: [],
       appJs: null,
       config: null,
@@ -55,6 +56,18 @@ const Unpacker = (() => {
           if (jsConfig && jsConfig.pages) {
             result.pages = jsConfig.pages;
           }
+        }
+        // 资源实际在 assets/js/<模块目录>/ 下，目录名以包内 config.json 为准（如 ".MainAbility" → "MainAbility"），
+        // 不能假定叫 default；只有包里没写模块名时才回退到 default。
+        if (result.config.module) {
+          const jsConfig = result.config.module.js && result.config.module.js[0];
+          let moduleDir = jsConfig && jsConfig.name ? String(jsConfig.name) : '';
+          if (!moduleDir && Array.isArray(result.config.module.abilities)) {
+            const mainAbility = result.config.module.abilities.find(a => a.name === result.config.module.mainAbility) || result.config.module.abilities[0];
+            moduleDir = mainAbility && mainAbility.srcPath ? String(mainAbility.srcPath) : '';
+          }
+          moduleDir = moduleDir.replace(/^[./\\]+/, '');
+          if (moduleDir) result.moduleDir = moduleDir;
         }
         result._configRaw = JSON.stringify(result.config).substring(0, 2000);
       } else {

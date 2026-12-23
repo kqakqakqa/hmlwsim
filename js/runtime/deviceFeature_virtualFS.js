@@ -14,6 +14,8 @@ const DeviceFeatureVirtualFS = (() => {
   const LS_BINARY_PREFIX = 'hmlwsim_binary_';
   const LS_DIR_PREFIX = 'hmlwsim_dir_';
   let _bundleName = '';
+  // 模块目录：应用代码与资源放在 assets/js/<模块目录>/ 下，由包内 config.json 决定（如 MainAbility），不能写死成 default。
+  let _moduleDir = 'default';
 
   function setBundleName(name) {
     _bundleName = name;
@@ -22,6 +24,15 @@ const DeviceFeatureVirtualFS = (() => {
 
   function getBundleName() {
     return _bundleName;
+  }
+
+  function setModuleDir(name) {
+    const dir = String(name || '').replace(/^[./\\]+/, '');
+    _moduleDir = dir || 'default';
+  }
+
+  function getModuleDir() {
+    return _moduleDir;
   }
 
   /**
@@ -157,8 +168,9 @@ const DeviceFeatureVirtualFS = (() => {
   /**
    * 资源引用（HML 里 image 的 src）的路径解析。
    * 除了 ../ 开头的是相对当前页面目录，其余全部相对 app.js 所在目录，
-   * 也就是 assets/js/default/ —— 包括 /imgUri.png、imgUri.png、common/imgUri.png、
+   * 也就是 assets/js/<模块目录>/ —— 包括 /imgUri.png、imgUri.png、common/imgUri.png、
    * 以及 /../../x.png 这种带前导 / 再上跳的写法。
+   * 模块目录取包内 config.json 的模块名（setModuleDir），不能写死成 default。
    * 这是资源语义，不是文件系统语义，所以不能塞进 normalizePath
    * （那样 File API 会凭空多出一个基准目录）。
    */
@@ -166,7 +178,7 @@ const DeviceFeatureVirtualFS = (() => {
     const raw = uri.replace(/\\/g, '/');
     if (raw.startsWith('internal://')) return normalizePath(raw);
     if (!_bundleName) return normalizePath(raw);
-    const root = '/user/ace/run/' + _bundleName + '/assets/js/default/';
+    const root = '/user/ace/run/' + _bundleName + '/assets/js/' + _moduleDir + '/';
     if (raw.startsWith('../')) return resolvePath(root + (pageDir || '') + raw);
     return resolvePath(root + raw.replace(/^\/+/, ''));
   }
@@ -534,5 +546,5 @@ const DeviceFeatureVirtualFS = (() => {
     keys.forEach(k => localStorage.removeItem(k));
   }
 
-  return { init, setBundleName, getBundleName, readText, readArrayBuffer, readResourceArrayBuffer, writeText, writeArrayBuffer, writeFile, list, mkdir, rmdir, deleteFile, move, copy, get, importFiles, clear };
+  return { init, setBundleName, getBundleName, setModuleDir, getModuleDir, readText, readArrayBuffer, readResourceArrayBuffer, writeText, writeArrayBuffer, writeFile, list, mkdir, rmdir, deleteFile, move, copy, get, importFiles, clear };
 })();

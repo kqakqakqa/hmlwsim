@@ -167,7 +167,9 @@ function createSandbox() {
   function executeModule(code, moduleKey, appData) {
     if (_moduleCache.has(moduleKey)) return _moduleCache.get(moduleKey);
     if (!code && appData.hapFiles) {
-      for (const p of [moduleKey, 'assets/js/default/' + moduleKey, 'assets/js/' + moduleKey]) {
+      // 模块目录用包内 config.json 的值（如 MainAbility），不能写死 default
+      const moduleDir = appData.moduleDir || 'default';
+      for (const p of [moduleKey, 'assets/js/' + moduleDir + '/' + moduleKey, 'assets/js/' + moduleKey]) {
         const raw = appData.hapFiles[p];
         if (raw) { code = raw instanceof ArrayBuffer ? arrayBufferToText(raw) : raw; break; }
       }

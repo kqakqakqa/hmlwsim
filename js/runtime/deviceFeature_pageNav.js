@@ -107,6 +107,8 @@ const DeviceFeaturePageNav = (() => {
 
     const pagePath = pageUri.replace(/^\//, '');
     const jsKey = pagePath + '.js';
+    // 页面 JS/CSS 都在包的模块目录下（config.json 的 module.js[0].name），缺省才回退 default
+    const moduleDir = _appData.moduleDir || 'default';
 
     let pageExports = null;
     // Try to find the module in _appData.modules or _appData.hapFiles
@@ -117,7 +119,7 @@ const DeviceFeaturePageNav = (() => {
     } else if (_appData.hapFiles) {
       const possiblePaths = [
         jsKey,
-        'assets/js/default/' + jsKey,
+        'assets/js/' + moduleDir + '/' + jsKey,
         'assets/js/' + jsKey,
       ];
       for (const p of possiblePaths) {
@@ -167,7 +169,7 @@ const DeviceFeaturePageNav = (() => {
     if (!compiledCssContent && _appData.hapFiles) {
       const possibleCssPaths = [
         compiledCssKey,
-        'assets/js/default/' + compiledCssKey,
+        'assets/js/' + moduleDir + '/' + compiledCssKey,
         'assets/js/' + compiledCssKey,
       ];
       for (const p of possibleCssPaths) {
@@ -187,7 +189,7 @@ const DeviceFeaturePageNav = (() => {
         if (!importedCSS && _appData.hapFiles) {
           const possibleImportPaths = [
             resolvedPath,
-            'assets/js/default/' + resolvedPath,
+            'assets/js/' + moduleDir + '/' + resolvedPath,
             'assets/js/' + resolvedPath,
           ];
           for (const p of possibleImportPaths) {
