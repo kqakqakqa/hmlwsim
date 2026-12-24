@@ -125,6 +125,19 @@
     </div>
     </dialog>
 
+    <dialog id="app-details-dialog" aria-labelledby="app-details-title">
+      <div class="app-details-card">
+        <div class="app-details-heading">
+          <div class="app-details-app">
+            <span class="app-info-icon-wrap"><img id="app-details-icon" alt=""><span class="app-info-fallback" hidden></span></span>
+            <div><h2 id="app-details-title">App details</h2><p id="app-details-subtitle"></p></div>
+          </div>
+          <button id="app-details-close" type="button" aria-label="Close app details">×</button>
+        </div>
+        <dl id="app-details-list" class="app-details-list"></dl>
+      </div>
+    </dialog>
+
     <!-- Center: watch viewport -->
     <div id="watch-area">
       <div id="watch-toolbar">
@@ -133,7 +146,11 @@
           Controls
         </button>
       <div id="status-bar">
-        <span id="app-info"></span>
+        <button id="app-info" type="button" disabled aria-haspopup="dialog">
+          <span class="app-info-icon-wrap"><img id="app-info-icon" alt=""><span class="app-info-fallback" hidden></span></span>
+          <span class="app-info-copy"><span id="app-info-name">Load an app</span><span id="app-info-version"></span></span>
+          <span class="app-info-more">Details</span>
+        </button>
       </div>
       </div>
 

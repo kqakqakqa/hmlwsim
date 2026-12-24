@@ -27,6 +27,7 @@ const App = (() => {
     UiPanels.setupInvertScroll();
     setupRestartButton();
     setupResetButton();
+    setupAppDetails();
     Screenshot.init(log);
     log('Simulator ready. Drag a .app / .hap / .bin file onto the watch.', 'info');
     log('Dev channel: window.__hmlwsim.page (current page exports) / window.__hmlwsim.app (app.js exports).', 'info');
@@ -90,6 +91,62 @@ const App = (() => {
     if (resetBtn) {
       resetBtn.addEventListener('click', () => { resetApp().catch(() => {}); });
     }
+  }
+
+  function setupAppDetails() {
+    const button = document.getElementById('app-info');
+    const dialog = document.getElementById('app-details-dialog');
+    document.getElementById('app-details-close').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', event => {
+      if (event.target === dialog) dialog.close();
+    });
+    button.addEventListener('click', () => {
+      if (_appData) dialog.showModal();
+    });
+  }
+
+  function renderAppInfo(appData) {
+    const info = appData.appInfo;
+    const button = document.getElementById('app-info');
+    const icon = document.getElementById('app-info-icon');
+    const detailsIcon = document.getElementById('app-details-icon');
+    const name = document.getElementById('app-info-name');
+    const version = document.getElementById('app-info-version');
+    button.disabled = false;
+    name.textContent = info.name;
+    version.textContent = info.versionName ? 'Version ' + info.versionName : info.bundleName;
+    const image = info.iconData && (AppImage.parseBinImage(info.iconData)
+      || URL.createObjectURL(new Blob([info.iconData], { type: 'image/png' })));
+    [icon, detailsIcon].forEach(element => {
+      const fallback = element.parentElement.querySelector('.app-info-fallback');
+      if (image) {
+        element.src = image;
+        element.hidden = false;
+        fallback.hidden = true;
+      } else {
+        element.removeAttribute('src');
+        element.hidden = true;
+        fallback.textContent = info.name.slice(0, 1).toUpperCase();
+        fallback.hidden = false;
+      }
+    });
+
+    document.getElementById('app-details-title').textContent = info.name;
+    document.getElementById('app-details-subtitle').textContent = info.bundleName || 'Application information';
+    const rows = [
+      ['Version', info.versionName], ['Version code', info.versionCode], ['Author', info.vendor],
+      ['Compatible API', info.compatibleApi], ['Target API', info.targetApi], ['Release type', info.releaseType],
+      ['Package name', info.bundleName], ['Device type', info.deviceType], ['Module', info.moduleName],
+    ];
+    const list = document.getElementById('app-details-list');
+    list.textContent = '';
+    rows.forEach(([label, value]) => {
+      const term = document.createElement('dt');
+      const description = document.createElement('dd');
+      term.textContent = label;
+      description.textContent = value === undefined || value === null || value === '' ? 'Not provided' : String(value);
+      list.append(term, description);
+    });
   }
 
   // 取消还在 300ms 等待中的重启。被取消的那次 restartApp 直接 resolve，不再启动。
@@ -261,8 +318,7 @@ const App = (() => {
       log('HAP .css files: ' + cssFiles.join(', '), 'info');
       log('Module keys: ' + Object.keys(appData.modules).join(', '), 'info');
 
-      const infoDiv = document.getElementById('app-info');
-      if (infoDiv) infoDiv.textContent = appData.bundleName + ' v' + appData.version;
+      renderAppInfo(appData);
 
       DeviceFeatureVirtualFS.clear();
 

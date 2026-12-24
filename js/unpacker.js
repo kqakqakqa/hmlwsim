@@ -95,7 +95,87 @@ const Unpacker = (() => {
       }
     }
 
+    result.appInfo = readAppInfo(result, packed);
     return result;
+  }
+
+  function readAppInfo(result, packed) {
+    const { config, moduleDir, hapFiles, manifest } = result;
+    const { app, module } = config || {};
+    const packInfo = packed.packInfo;
+    const ability = module?.abilities?.find(a => a.name === module.mainAbility)
+      || module?.abilities?.find(a => a.name === moduleDir) || module?.abilities?.[0];
+    const resourceRoot = `assets/${packInfo.moduleName || module?.distro?.moduleName || 'entry'}`;
+    const resources = readResourceIndex(hapFiles[`${resourceRoot}/resources.index`]);
+    const text = value => typeof value === 'string' && value.trim() && !value.startsWith('$') ? value : null;
+    const label = ability?.label || app?.label || manifest?.appName || packInfo.appName;
+    const icon = ability?.icon || app?.icon;
+
+    const findResource = (type, id, name) => resources.find(r => r.type === type && r.id === id)?.value
+      || resources.find(r => r.type === type && r.name === name)?.value;
+    const labelName = label?.match?.(/^\$string:(.+)$/)?.[1];
+    const iconName = icon?.match?.(/^\$media:([\w.-]+)$/)?.[1];
+    const indexedIcon = findResource(19, ability?.iconId ?? app?.iconId, iconName);
+    const iconPath = indexedIcon ? `assets/${indexedIcon}`
+      : iconName ? `${resourceRoot}/resources/base/media/${iconName}.png` : text(icon);
+    const bundleName = app?.bundleName || packInfo.bundleName || packed.bundleName || manifest?.appID;
+    const api = app?.apiVersion || packInfo.apiVersion;
+
+    // 详情只展示包内声明的值，不把模拟器运行时的默认版本当成应用版本。
+    return {
+      name: findResource(9, ability?.labelId ?? app?.labelId, labelName)
+        || text(label) || text(manifest?.appName) || bundleName || 'Unknown app',
+      iconPath,
+      iconData: iconPath ? hapFiles[iconPath] : null,
+      bundleName,
+      versionName: app?.version?.name || manifest?.versionName || packInfo.version,
+      versionCode: app?.version?.code ?? manifest?.versionCode ?? packInfo.versionCode,
+      vendor: app?.vendor,
+      compatibleApi: api?.compatible ?? manifest?.minPlatformVersion,
+      targetApi: api?.target,
+      releaseType: api?.releaseType,
+      deviceType: module?.deviceType?.[0] || manifest?.deviceType?.[0] || packInfo.deviceType,
+      moduleName: module?.distro?.moduleName,
+    };
+  }
+
+  function readResourceIndex(buffer) {
+    if (!buffer || buffer.byteLength < 136) return [];
+    const view = new DataView(buffer);
+    const uint = offset => view.getUint32(offset, true);
+    const tag = offset => decodeText(new Uint8Array(buffer, offset, 4));
+    const limit = uint(128);
+    if (limit < 136 || limit > buffer.byteLength) return [];
+    const entries = [];
+
+    // Restool 先写 KEYS（资源限定条件），再写 IDSS（资源 ID 到记录偏移），名称和路径在记录区。
+    for (let key = 136; key + 12 <= limit; ) {
+      if (tag(key) !== 'KEYS') break;
+      const table = uint(key + 4);
+      const qualifierCount = uint(key + 8);
+      key += 12 + qualifierCount * 8;
+      if (key > limit) break;
+      if (table + 8 > limit || tag(table) !== 'IDSS') continue;
+      const count = Math.min(uint(table + 4), Math.floor((limit - table - 8) / 8));
+      for (let j = 0; j < count; j++) {
+        const row = table + 8 + 8 * j;
+        const offset = uint(row + 4);
+        if (offset + 14 > limit) continue;
+        const recordSize = uint(offset);
+        if (recordSize < 6 || offset + 4 + recordSize > limit) continue;
+        const type = uint(offset + 4);
+        if (type !== 9 && type !== 19) continue; // STRING / MEDIA
+        const valueSize = view.getUint16(offset + 12, true);
+        const nameAt = offset + 14 + valueSize;
+        if (!valueSize || nameAt + 2 > offset + 4 + recordSize) continue;
+        const nameSize = view.getUint16(nameAt, true);
+        if (!nameSize || nameAt + 2 + nameSize > offset + 4 + recordSize) continue;
+        const value = decodeText(new Uint8Array(buffer, offset + 14, valueSize - 1));
+        const name = decodeText(new Uint8Array(buffer, nameAt + 2, nameSize - 1));
+        if (value) entries.push({ id: uint(row), type, value, name });
+      }
+    }
+    return entries;
   }
 
   /**
@@ -124,15 +204,14 @@ const Unpacker = (() => {
     // 根上有 config.json 说明这个 ZIP 自己就是文件树 hap，不能按 .app 处理
     const hapName = names.includes('config.json') ? null : names.filter(n => n.endsWith('.hap')).pop();
     if (hapName) {
-      const packInfo = outerZip.files['pack.info']
-        ? parsePackInfo(await outerZip.files['pack.info'].async('text'))
-        : {};
+      const packInfoEntry = outerZip.files[hapName.replace(/[^/]+$/, 'pack.info')] || outerZip.files['pack.info'];
+      const packInfo = packInfoEntry ? parsePackInfo(await packInfoEntry.async('text')) : {};
       const hapZip = await JSZip.loadAsync(await outerZip.files[hapName].async('arraybuffer'));
-      return { files: await collectHapFiles(hapZip), bundleName: null, packInfo };
+      return { ...await collectHapFiles(hapZip), packInfo };
     }
 
     // 剩下的情况：这个 ZIP 本身就是 hap
-    return { files: await collectHapFiles(outerZip), bundleName: null, packInfo: {} };
+    return { ...await collectHapFiles(outerZip), packInfo: {} };
   }
 
   /**
@@ -148,7 +227,7 @@ const Unpacker = (() => {
       const binName = names.filter(n => n.endsWith('.bin')).pop();
       if (binName) {
         const binBytes = new Uint8Array(await hapZip.files[binName].async('arraybuffer'));
-        if (isBinPackage(binBytes)) return parseBin(binBytes).files;
+        if (isBinPackage(binBytes)) return parseBin(binBytes);
       }
     }
 
@@ -156,7 +235,7 @@ const Unpacker = (() => {
     for (const name of names) {
       files[name] = await hapZip.files[name].async('arraybuffer');
     }
-    return files;
+    return { files, bundleName: null };
   }
 
   const BIN_MAGIC = 0xBE;
@@ -230,6 +309,21 @@ const Unpacker = (() => {
    * Format: key=value lines
    */
   function parsePackInfo(text) {
+    try {
+      const packed = JSON.parse(text);
+      const app = packed.summary?.app || {};
+      const module = packed.summary?.modules?.[0] || {};
+      const ability = module.abilities?.[0] || {};
+      return {
+        bundleName: app.bundleName,
+        version: app.version?.name,
+        versionCode: app.version?.code,
+        deviceType: module.deviceType?.[0],
+        apiVersion: module.apiVersion,
+        moduleName: module.distro?.moduleName,
+        appName: ability.label,
+      };
+    } catch (error) {}
     const result = {};
     const lines = text.split('\n');
     for (const line of lines) {

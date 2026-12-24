@@ -410,19 +410,213 @@ textarea {
   border-radius: 0.125rem;
 }
 
-/* Status bar */
+/* Loaded app summary */
 #status-bar {
   min-width: 0;
+}
+
+#app-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  max-width: min(32rem, 100%);
+  padding: 0.375rem 0.75rem 0.375rem 0.375rem;
+  border: 0.0625rem solid rgba(29, 29, 31, 0.08);
+  border-radius: 2rem;
+  color: inherit;
+  background: var(--floating-surface);
+  -webkit-backdrop-filter: blur(1.5rem);
+  backdrop-filter: blur(1.5rem);
+  box-shadow: var(--floating-shadow);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+#app-info:not(:disabled):hover {
+  border-color: #0071e3;
+  background: rgba(0, 113, 227, 0.06);
+}
+
+#app-info:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.app-info-icon-wrap {
+  display: inline-flex;
+  flex: 0 0 2.5rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  color: #0071e3;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.app-info-icon-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.app-info-fallback[hidden] {
+  display: none;
+}
+
+.app-info-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+#app-info-name {
   overflow: hidden;
-  text-align: center;
+  color: #1d1d1f;
+  font-size: 0.875rem;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* App info */
-#app-info {
-  font-size: 0.875rem;
+#app-info-version {
+  color: #86868b;
+  font-size: 0.75rem;
+}
+
+.app-info-more {
+  flex: 0 0 auto;
+  margin-left: 0.375rem;
+  color: #0071e3;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+#app-details-dialog {
+  width: min(28rem, calc(100% - 2rem));
+  max-width: none;
+  max-height: min(80dvh, 40rem);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 0.0625rem solid rgba(29, 29, 31, 0.08);
+  border-radius: 1.25rem;
+  color: #1d1d1f;
+  background: #fff;
+  box-shadow: var(--floating-shadow);
+}
+
+#app-details-dialog::backdrop {
+  background: rgba(17, 24, 39, 0.28);
+  backdrop-filter: blur(0.25rem);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (transition-behavior: allow-discrete) and (overlay: auto) {
+    #app-details-dialog {
+      opacity: 0;
+      scale: 0.96;
+      transition: opacity 180ms ease, scale 180ms cubic-bezier(0.4, 0, 1, 1),
+        display 180ms allow-discrete, overlay 180ms allow-discrete;
+    }
+
+    #app-details-dialog:modal {
+      opacity: 1;
+      scale: 1;
+      transition-timing-function: ease, cubic-bezier(0.2, 0.8, 0.2, 1), linear, linear;
+    }
+
+    #app-details-dialog::backdrop {
+      background: transparent;
+      transition: background-color 180ms ease, display 180ms allow-discrete, overlay 180ms allow-discrete;
+    }
+
+    #app-details-dialog:modal::backdrop {
+      background: rgba(17, 24, 39, 0.28);
+    }
+
+    @starting-style {
+      #app-details-dialog:modal {
+        opacity: 0;
+        scale: 0.96;
+      }
+
+      #app-details-dialog:modal::backdrop {
+        background: transparent;
+      }
+    }
+  }
+}
+
+.app-details-card {
+  padding: 1.25rem;
+}
+
+.app-details-heading,
+.app-details-app {
+  display: flex;
+  align-items: center;
+}
+
+.app-details-heading {
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.app-details-app {
+  min-width: 0;
+  gap: 0.75rem;
+}
+
+.app-details-app h2 {
+  font-size: 1.125rem;
+}
+
+.app-details-app p {
+  margin-top: 0.125rem;
+  color: #86868b;
+  font-size: 0.8125rem;
+}
+
+#app-details-close {
+  flex: 0 0 2.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  border-radius: 50%;
   color: #65656d;
+  background: #f5f5f7;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.app-details-list {
+  display: grid;
+  grid-template-columns: minmax(6rem, 0.7fr) minmax(0, 1.3fr);
+  gap: 0;
+  border-top: 0.0625rem solid #f0f0f2;
+}
+
+.app-details-list dt,
+.app-details-list dd {
+  min-width: 0;
+  padding: 0.625rem 0;
+  border-bottom: 0.0625rem solid #f0f0f2;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.app-details-list dt {
+  color: #86868b;
+}
+
+.app-details-list dd {
+  color: #1d1d1f;
 }
 
 /* Log panel */
