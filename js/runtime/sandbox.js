@@ -162,35 +162,26 @@ function createSandbox() {
     setGlobal('ViewModel', ctx.ViewModel);
   }
 
-  function arrayBufferToText(ab) { return new TextDecoder().decode(ab); }
-
-  function executeModule(code, moduleKey, appData) {
+  function executeModule(script, moduleKey, appData) {
     if (_moduleCache.has(moduleKey)) return _moduleCache.get(moduleKey);
-    if (!code && appData.hapFiles) {
-      // 模块目录用包内 config.json 的值（如 MainAbility），不能写死 default
-      const moduleDir = appData.moduleDir || 'default';
-      for (const p of [moduleKey, 'assets/js/' + moduleDir + '/' + moduleKey, 'assets/js/' + moduleKey]) {
-        const raw = appData.hapFiles[p];
-        if (raw) { code = raw instanceof ArrayBuffer ? arrayBufferToText(raw) : raw; break; }
-      }
-    }
-    if (!code) { console.error(`[Sandbox] Module not found: ${moduleKey}`); const f = {}; _moduleCache.set(moduleKey, f); return f; }
+    if (!script) script = Unpacker.resolveScript(appData, moduleKey);
+    if (!script) { console.error(`[Sandbox] Module not found: ${moduleKey}`); const f = {}; _moduleCache.set(moduleKey, f); return f; }
 
-    let processedCode = code.replace(/\/\/# sourceMappingURL=.*$/gm, '');
-    const isCompiledBundle = processedCode.trimStart().startsWith('(function(');
-
-    if (!isCompiledBundle) {
-      processedCode = processedCode.replace(
-        /import\s+(\w+)\s+from\s+['"]([^'"]+)['"];/g,
-        (_, v, p) => {
-          if (p.startsWith('@system.') || p.startsWith('system.')) { const mod = p.startsWith('@') ? p.slice(1) : p; return `var ${v} = requireNative('${mod}');`; }
-          return `var ${v} = __require('${p}');`;
-        }
-      );
-      processedCode = processedCode.replace(/export\s+default\s+/, 'window.__esm_result = ');
-    }
-
+    const isBytecode = script.path.endsWith('.bc');
     try {
+      // bc2js 生成的是直接返回模块导出的表达式，不能再按源码做 import/export 文本替换。
+      let processedCode = isBytecode ? BC2JS.convert(script.code) : script.code.replace(/\/\/# sourceMappingURL=.*$/gm, '');
+      const isCompiledBundle = isBytecode || processedCode.trimStart().startsWith('(function(');
+      if (!isCompiledBundle) {
+        processedCode = processedCode.replace(
+          /import\s+(\w+)\s+from\s+['"]([^'"]+)['"];/g,
+          (_, v, p) => {
+            if (p.startsWith('@system.') || p.startsWith('system.')) { const mod = p.startsWith('@') ? p.slice(1) : p; return `var ${v} = requireNative('${mod}');`; }
+            return `var ${v} = __require('${p}');`;
+          }
+        );
+        processedCode = processedCode.replace(/export\s+default\s+/, 'window.__esm_result = ');
+      }
       setupGlobals(appData);
       if (!isCompiledBundle) setGlobal('__require', (importPath) => executeModule(null, resolveImportPath(moduleKey, importPath), appData));
       const result = new Function('return ' + processedCode)();
@@ -199,24 +190,22 @@ function createSandbox() {
       _moduleCache.set(moduleKey, finalResult);
       return finalResult;
     } catch (e) {
-      _lastError = e;
-      console.error(`[Sandbox] Error in module ${moduleKey}:`, e);
-      const fallback = {};
+      _lastError = isBytecode ? new Error(`${script.path}: ${e?.message || String(e)}`, { cause: e }) : e;
+      console.error(`[Sandbox] Error in module ${script.path}:`, e);
+      const fallback = isBytecode ? null : {};
       _moduleCache.set(moduleKey, fallback);
       return fallback;
     }
   }
 
-  function initApp(appJsCode, appData) {
+  function initApp(appScript, appData) {
     _moduleCache.clear();
-    DeviceFeatureAppLifecycle.setAppData(appData);
-    DeviceFeaturePageNav.setAppData(appData);
     _imports = {
       app: ApiSimApp, battery: ApiSimBattery, brightness: ApiSimBrightness,
       device: ApiSimDevice, file: ApiSimFile, storage: ApiSimStorage,
       vibrator: ApiSimVibrator, wearengine: ApiSimWearengine,
     };
-    const result = executeModule(appJsCode, 'app', appData);
+    const result = executeModule(appScript, 'app', appData);
     _appExports = result;
     if (result) {
       const appObj = result.data || result;
@@ -232,11 +221,11 @@ function createSandbox() {
     return result;
   }
 
-  function initPage(pageCode, pagePath, appData) {
+  function initPage(pageScript, pagePath, appData) {
     _moduleCache.delete(pagePath);
     // pagePath 形如 pages/index/index，../ 开头的资源路径以它的目录为基准。
     _currentPageDir = pagePath.replace(/[^/]*$/, '');
-    return executeModule(pageCode, pagePath, appData);
+    return executeModule(pageScript, pagePath, appData);
   }
 
   function setViewModelUpdateCallback(cb) { if (_lastViewModel) _lastViewModel._onUpdate = cb; }

@@ -106,44 +106,25 @@ const DeviceFeaturePageNav = (() => {
     destroyCurrentPage();
 
     const pagePath = pageUri.replace(/^\//, '');
-    const jsKey = pagePath + '.js';
-    // 页面 JS/CSS 都在包的模块目录下（config.json 的 module.js[0].name），缺省才回退 default
-    const moduleDir = _appData.moduleDir || 'default';
-
-    let pageExports = null;
-    // Try to find the module in _appData.modules or _appData.hapFiles
-    if (_appData.modules[jsKey]) {
-      pageExports = Sandbox.initPage(_appData.modules[jsKey], pagePath, _appData);
-      const pageErr = Sandbox.getLastError();
-      if (pageErr) console.error('[PageNav] Page Sandbox error:', pageErr.message);
-    } else if (_appData.hapFiles) {
-      const possiblePaths = [
-        jsKey,
-        'assets/js/' + moduleDir + '/' + jsKey,
-        'assets/js/' + jsKey,
-      ];
-      for (const p of possiblePaths) {
-        const code = getHapFile(_appData.hapFiles, p);
-        if (code) {
-          pageExports = Sandbox.initPage(code, pagePath, _appData);
-          const pageErr = Sandbox.getLastError();
-          if (pageErr) console.error('[PageNav] Page Sandbox error:', pageErr.message);
-          break;
-        }
-      }
-    }
-    if (!pageExports) {
+    const script = Unpacker.resolveScript(_appData, pagePath);
+    if (!script) {
+      console.error('[PageNav] Page not found:', pageUri, '(looking for .js or .bc)');
       const moduleKeys = Object.keys(_appData.modules).filter(k => k.endsWith('.js'));
-      const hapKeys = _appData.hapFiles ? Object.keys(_appData.hapFiles).filter(k => k.endsWith('.js')) : [];
-      console.error('[PageNav] Page not found:', pageUri, '(looking for', jsKey + ')');
-      if (moduleKeys.length > 0) {
-        console.error('[PageNav] Available JS modules:', moduleKeys.join(', '));
-      }
-      if (hapKeys.length > 0) {
-        console.error('[PageNav] Available HAP JS files:', hapKeys.join(', '));
-      }
+      const hapKeys = Object.keys(_appData.hapFiles || {}).filter(k => /\.(?:js|bc)$/.test(k));
+      if (moduleKeys.length > 0) console.error('[PageNav] Available JS modules:', moduleKeys.join(', '));
+      if (hapKeys.length > 0) console.error('[PageNav] Available HAP scripts:', hapKeys.join(', '));
       return;
     }
+
+    const pageExports = Sandbox.initPage(script, pagePath, _appData);
+    const pageErr = Sandbox.getLastError();
+    if (!pageExports) {
+      console.error('[PageNav] Page script did not load:', script.path, pageErr?.message || 'missing exports');
+      return;
+    }
+    if (pageErr) console.error('[PageNav] Page Sandbox error:', pageErr.message);
+    // 独立 CSS 与页面脚本在同一个包模块目录下。
+    const moduleDir = _appData.moduleDir || 'default';
 
     // Store current page
     _currentPage = { uri: pageUri, path: pagePath, exports: pageExports, data: pageExports._data };

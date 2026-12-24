@@ -178,12 +178,13 @@ const App = (() => {
   async function launchApp(appData) {
     AppImage.setup(appData);
 
-    if (appData.appJs) {
-      const appExports = Sandbox.initApp(appData.appJs, appData);
-      DeviceFeatureAppLifecycle.setAppExports(appExports);
-      const appErr = Sandbox.getLastError();
-      if (appErr) log('App Sandbox error: ' + appErr.message, 'error');
-    }
+    DeviceFeatureAppLifecycle.setAppData(appData);
+    DeviceFeaturePageNav.setAppData(appData);
+    const appScript = Unpacker.resolveScript(appData, 'app');
+    const appExports = appScript ? Sandbox.initApp(appScript, appData) : null;
+    DeviceFeatureAppLifecycle.setAppExports(appExports);
+    const appErr = Sandbox.getLastError();
+    if (appErr) log('App Sandbox error: ' + appErr.message, 'error');
 
     let navigated = false;
     DeviceFeaturePageNav.onNavigate(function(pageInfo) {
@@ -192,7 +193,7 @@ const App = (() => {
       _navigation = DeviceFeaturePageNav.navigateTo(pageInfo.uri, pageInfo.params);
     });
 
-    if (appData.appJs) {
+    if (appExports) {
       try {
         DeviceFeatureAppLifecycle.callOnCreate();
       } catch (error) {

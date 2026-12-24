@@ -349,5 +349,23 @@ const Unpacker = (() => {
     return unpack(buffer);
   }
 
-  return { unpack, loadFromFile };
+  function resolveScript(appData, moduleKey) {
+    const moduleDir = appData.moduleDir || 'default';
+    // 优先保留原有 JS；没有同名 JS 时才把 .bc 原始字节交给沙箱。
+    const jsKey = moduleKey + '.js';
+    const js = (moduleKey === 'app' ? appData.appJs : appData.modules[jsKey]);
+    if (js) return { path: jsKey, code: js };
+
+    for (const key of [jsKey, moduleKey + '.bc', moduleKey]) {
+      for (const path of [key, 'assets/js/' + moduleDir + '/' + key, 'assets/js/' + key]) {
+        const raw = appData.hapFiles?.[path];
+        if (!raw) continue;
+        const code = key.endsWith('.bc') || typeof raw === 'string' ? raw : decodeText(raw);
+        if (code) return { path, code };
+      }
+    }
+    return null;
+  }
+
+  return { unpack, loadFromFile, resolveScript };
 })();
