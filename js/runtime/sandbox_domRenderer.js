@@ -75,6 +75,8 @@ const SandboxRenderer = (() => {
     }
 
     function _c(tag, props, children) {
+      // 没有属性的元素编译产物会省掉 props，写成 _c(tag, children)，第二个参数直接就是子节点数组。
+      if (Array.isArray(props) && children === undefined) { children = props; props = {}; }
       props = props || {};
       children = children || [];
       // progress 在真机上不是 HTML 元素，用原生 <progress> 渲染只能得到一条浏览器样式的横条，
