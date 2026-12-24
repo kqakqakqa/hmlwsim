@@ -8,7 +8,8 @@ const SandboxViewModel = (() => {
 
     function ViewModel(definition) {
       definition = definition || {};
-      const data = definition.data || {};
+      // Lite ViewModel data 工厂必须在创建响应式代理前执行。
+      const data = typeof definition.data === 'function' ? definition.data() : definition.data || {};
       const renderFn = definition.render || null;
       const styleSheet = definition.styleSheet || null;
 
